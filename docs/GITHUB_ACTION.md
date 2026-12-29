@@ -24,13 +24,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: mr-min-max/staledocs@v0.4.0-beta.1
+      - uses: mr-min-max/staledocs@v0.5.0-beta.2
         with:
           mode: review
           fail-on: none
 ```
 
-The examples use the immutable published `v0.4.0-beta.1` tag. The moving `v0` tag also points to this release.
+The examples use the immutable `v0.5.0-beta.2` tag. The moving `v0` tag points to the current release.
 
 The comment starts with a hidden marker and lists changed signatures, affected
 sections, and whether each section changed in the pull request:
@@ -87,6 +87,11 @@ so first-time adopters see the `Updated in this PR` confirmation. A report that
 contains only not-analyzed files is visible in the job summary and logs but does
 not create a pull request comment.
 
+A document is stale when it mentions a public symbol whose signature, kind, or
+public visibility changed in the comparison and the document was not modified.
+Changes inside a function body do not make a document stale, so they do not add
+`docs-stale` or fail `fail-on: stale`.
+
 Labels use the following stable metadata:
 
 - `docs-stale`, color `e4e669`, description `Documentation sections mentioning changed public symbols are stale`;
@@ -116,7 +121,7 @@ Check mode is provider-free and reports only whether selected documents changed 
 public symbols they directly mention. It does not compare prose correctness.
 
 ```yaml
-- uses: mr-min-max/staledocs@v0.4.0-beta.1
+- uses: mr-min-max/staledocs@v0.5.0-beta.2
   with:
     mode: check
     since: ${{ github.event.pull_request.base.sha }}
@@ -131,12 +136,12 @@ The `commands` input is a comma-separated list of `readme`, `api`, `changelog`, 
 Generate mode remains available for provider-backed documentation creation:
 
 ```yaml
-- uses: mr-min-max/staledocs@v0.4.0-beta.1
+- uses: mr-min-max/staledocs@v0.5.0-beta.2
   with:
     mode: generate
     provider: openai
     api-key: ${{ secrets.OPENAI_API_KEY }}
-    model: gpt-5.6-luna
+    model: gpt-6-luna
     commands: readme,api
 ```
 

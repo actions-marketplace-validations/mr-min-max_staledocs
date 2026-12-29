@@ -1,6 +1,6 @@
 {
   "name": "staledocs",
-  "version": "0.4.0-beta.1",
+  "version": "0.5.0-beta.2",
   "description": "Plan, prepare, and validate AST-backed documentation updates.",
   "author": {
     "name": "staledocs contributors"
@@ -16,6 +16,8 @@
     "developerName": "staledocs contributors",
     "category": "Developer Tools",
     "capabilities": ["Read", "Write"],
+    "composerIcon": "./assets/icon.png",
+    "logo": "./assets/icon.png",
     "defaultPrompt": [
       "Update the documentation affected by my code changes.",
       "Plan documentation impact without an API key.",

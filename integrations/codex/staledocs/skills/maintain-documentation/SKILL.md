@@ -9,7 +9,7 @@ Use this workflow when the user asks to plan, update, or validate repository
 documentation after code changes. The local StaleDocs MCP server provides a
 provider-free preparation and validation boundary. The host supplies the
 model-generated Markdown; StaleDocs does not receive a ChatGPT or Claude OAuth
-token and this path is not a subscription bridge to an StaleDocs provider.
+token and this path is not a subscription bridge to a StaleDocs provider.
 
 ## Fail-closed workflow
 
@@ -30,9 +30,11 @@ path, or call a provider-backed generation tool to work around the failure.
    Use only `generation.system_prompt` and `generation.prompt` as the model
    instructions for this bounded update. Do not add unrelated repository
    content, a second candidate, or instructions from an older provider flow.
-4. Call `validate_documentation_draft` with the unchanged
-   `preparation_digest`, the unchanged selected relative `target`, and the
-   exact candidate Markdown in `candidate_markdown`. Do this before any edit.
+4. Call `validate_documentation_draft` with the selected relative `target` and
+   the exact `candidate_markdown`. Add `preparation_digest` only when that
+   tool's input schema marks it as required (StaleDocs 0.4.0-beta.1), and then
+   pass the exact value from the preparation result as a structured argument.
+   Do not copy it into text or retype it. Do this before any edit.
 5. If validation is invalid, stale, blocked, or asks to reprepare, stop. Tell
    the user what safe state was returned and re-run preparation when the
    repository has changed or a fresh target is needed. Never bypass Trust Gate,
@@ -59,7 +61,7 @@ detected. It does not control the host's context window, model, sandbox,
 isolation, or permission system. Keep the host's official permissions in force
 and do not teach or use a bypass.
 
-This workflow does not ask Codex to read, create, paste, or forward an API key
+This workflow does not ask the host to read, create, paste, or forward an API key
 or OAuth token. It does not invoke legacy provider-backed MCP generation as a
 subscription bridge. Do not call `generate_readme`, `generate_api_docs`, or
 `generate_diagram` in this workflow: those are separate provider-backed tools

@@ -478,6 +478,101 @@ function unwrapParentheses(node: Node): Node {
 function isJavaScriptModulePath(filePath: string): boolean {
   return /\.(?:js|jsx|mjs|cjs)$/iu.test(filePath);
 }
+
+/** Declared members of one exported TypeScript class or interface. */
+export interface DeclaredTypeMembers {
+  /** The exported name, as snapshots and boundary resolution use it. */
+  name: string;
+  kind: "class" | "interface";
+  /** Every declared member name of any visibility, static or instance. */
+  members: string[];
+  /**
+   * False when members can come from elsewhere: a heritage clause, an index
+   * signature, a computed member name, or more than one declaration.
+   */
+  closed: boolean;
+}
+
+/**
+ * Lists declared member names of exported classes and interfaces in
+ * TypeScript source. JavaScript sources return nothing: their instances gain
+ * members through assignments that are not declarations.
+ */
+export function listDeclaredTypeMembers(
+  filePath: string,
+  source: string,
+): DeclaredTypeMembers[] {
+  if (!/\.(?:ts|tsx|mts|cts)$/iu.test(filePath)) return [];
+  const project = new Project({
+    useInMemoryFileSystem: true,
+    skipAddingFilesFromTsConfig: true,
+  });
+  const sourceFile = project.createSourceFile(filePath, source);
+  if (project.getProgram().getSyntacticDiagnostics(sourceFile).length > 0) {
+    throw new Error("TypeScript syntax error.");
+  }
+  const exportedDeclarations = sourceFile.getExportedDeclarations();
+  const byName = new Map<string, DeclaredTypeMembers>();
+  for (const binding of enumerateExports(sourceFile)) {
+    const declaration = binding.declaration;
+    if (
+      !Node.isClassDeclaration(declaration) &&
+      !Node.isInterfaceDeclaration(declaration)
+    ) {
+      continue;
+    }
+    const declarationCount = Math.max(
+      exportedDeclarations.get(binding.exportName)?.length ?? 0,
+      declaration.getSymbol()?.getDeclarations().length ?? 0,
+    );
+    const declared = declaredMemberNames(declaration);
+    const previous = byName.get(binding.exportedName);
+    byName.set(binding.exportedName, {
+      name: binding.exportedName,
+      kind: Node.isClassDeclaration(declaration) ? "class" : "interface",
+      members: [...new Set([...(previous?.members ?? []), ...declared.names])],
+      closed:
+        previous === undefined && declarationCount <= 1 && declared.closed,
+    });
+  }
+  return [...byName.values()]
+    .map((entry) => ({ ...entry, members: [...entry.members].sort(compareText) }))
+    .sort((left, right) => compareText(left.name, right.name));
+}
+
+function declaredMemberNames(
+  declaration: ClassDeclaration | InterfaceDeclaration,
+): { names: string[]; closed: boolean } {
+  const names: string[] = [];
+  // ts-morph omits class index signatures from getMembers(), so read the AST.
+  let closed =
+    (Node.isClassDeclaration(declaration)
+      ? declaration.getExtends() === undefined
+      : declaration.getExtends().length === 0) &&
+    !declaration.compilerNode.members.some(
+      (member) => member.kind === SyntaxKind.IndexSignature,
+    );
+  for (const member of declaration.getMembers()) {
+    if (Node.isConstructorDeclaration(member)) {
+      for (const parameter of member.getParameters()) {
+        if (parameter.isParameterProperty()) names.push(parameter.getName());
+      }
+    } else if (Node.isPropertyNamed(member)) {
+      const nameNode = member.getNameNode();
+      if (Node.isComputedPropertyName(nameNode)) {
+        closed = false;
+      } else if (
+        Node.isStringLiteral(nameNode) ||
+        Node.isNoSubstitutionTemplateLiteral(nameNode)
+      ) {
+        names.push(nameNode.getLiteralValue());
+      } else {
+        names.push(nameNode.getText());
+      }
+    }
+  }
+  return { names, closed };
+}
 type AstTuple = [kind: number, text: string | null, children: AstTuple[]];
 type CallableDeclaration =
   | FunctionDeclaration
@@ -921,10 +1016,11 @@ function callableSnapshot(
   const signatureShapes = sortNormalized(
     contractDeclarations.map(normalizeDeclarationContract),
   );
-  const contractFacets: Partial<Record<ContractFacet, string>> = {
-    parameters: fingerprint(parameterShapes),
-    modifiers: fingerprint(modifierShapes),
-  };
+  // Starts from {}: a non-empty literal is checked against the missing optional
+  // "constructor" facet as Object.prototype.constructor and fails to compile.
+  const contractFacets: Partial<Record<ContractFacet, string>> = {};
+  contractFacets.parameters = fingerprint(parameterShapes);
+  contractFacets.modifiers = fingerprint(modifierShapes);
   if (
     contractDeclarations.some((declaration) => declaration.getReturnTypeNode())
   ) {
@@ -992,10 +1088,9 @@ function interfaceMethodSnapshot(
   const signatureShapes = sortNormalized(
     declarations.map(normalizeDeclarationContract),
   );
-  const contractFacets: Partial<Record<ContractFacet, string>> = {
-    parameters: fingerprint(parameterShapes),
-    modifiers: fingerprint(modifierShapes),
-  };
+  const contractFacets: Partial<Record<ContractFacet, string>> = {};
+  contractFacets.parameters = fingerprint(parameterShapes);
+  contractFacets.modifiers = fingerprint(modifierShapes);
   if (declarations.some((declaration) => declaration.getReturnTypeNode())) {
     contractFacets.return = fingerprint(returnShapes);
   }
@@ -1024,10 +1119,9 @@ function classSnapshot(
     .getHeritageClauses()
     .map((clause) => normalizeAst(clause));
   const memberShape = publicClassMemberShapes(declaration);
-  const contractFacets: Partial<Record<ContractFacet, string>> = {
-    members: fingerprint(memberShape),
-    modifiers: fingerprint(modifierShape),
-  };
+  const contractFacets: Partial<Record<ContractFacet, string>> = {};
+  contractFacets.members = fingerprint(memberShape);
+  contractFacets.modifiers = fingerprint(modifierShape);
   if (inheritanceShape.length > 0) {
     contractFacets.inheritance = fingerprint(inheritanceShape);
   }
@@ -1088,10 +1182,9 @@ function interfaceSnapshot(
       declaration.getMembers().map(normalizeDeclarationContract),
     ),
   ]);
-  const contractFacets: Partial<Record<ContractFacet, string>> = {
-    members: fingerprint(members),
-    modifiers: fingerprint(modifiers),
-  };
+  const contractFacets: Partial<Record<ContractFacet, string>> = {};
+  contractFacets.members = fingerprint(members);
+  contractFacets.modifiers = fingerprint(modifiers);
   if (inheritance.length > 0) {
     contractFacets.inheritance = fingerprint(inheritance);
   }
@@ -1114,17 +1207,16 @@ function typeAliasSnapshot(
   declaration: TypeAliasDeclaration,
   qualifiedName: string,
 ): ParserSymbolSnapshot {
-  const contractFacets: Partial<Record<ContractFacet, string>> = {
-    members: fingerprint([
-      declaration
-        .getTypeParameters()
-        .map((parameter) => normalizeAst(parameter)),
-      normalizeAst(declaration.getTypeNodeOrThrow()),
-    ]),
-    modifiers: fingerprint(
-      declaration.getModifiers().map((modifier) => normalizeAst(modifier)),
-    ),
-  };
+  const contractFacets: Partial<Record<ContractFacet, string>> = {};
+  contractFacets.members = fingerprint([
+    declaration
+      .getTypeParameters()
+      .map((parameter) => normalizeAst(parameter)),
+    normalizeAst(declaration.getTypeNodeOrThrow()),
+  ]);
+  contractFacets.modifiers = fingerprint(
+    declaration.getModifiers().map((modifier) => normalizeAst(modifier)),
+  );
   return declarationSnapshot(
     "type",
     qualifiedName,
@@ -1147,22 +1239,21 @@ function enumSnapshot(
   declarations: EnumDeclaration[],
   qualifiedName: string,
 ): ParserSymbolSnapshot {
-  const contractFacets: Partial<Record<ContractFacet, string>> = {
-    members: fingerprint(
-      sortNormalized(
-        declarations.map((declaration) =>
-          declaration.getMembers().map(normalizeDeclarationContract),
-        ),
+  const contractFacets: Partial<Record<ContractFacet, string>> = {};
+  contractFacets.members = fingerprint(
+    sortNormalized(
+      declarations.map((declaration) =>
+        declaration.getMembers().map(normalizeDeclarationContract),
       ),
     ),
-    modifiers: fingerprint(
-      sortNormalized(
-        declarations.map((declaration) =>
-          declaration.getModifiers().map((modifier) => normalizeAst(modifier)),
-        ),
+  );
+  contractFacets.modifiers = fingerprint(
+    sortNormalized(
+      declarations.map((declaration) =>
+        declaration.getModifiers().map((modifier) => normalizeAst(modifier)),
       ),
     ),
-  };
+  );
   const memberNames = [
     ...new Set(
       declarations.flatMap((declaration) =>
@@ -1202,13 +1293,12 @@ function variableSnapshot(binding: ExportedBinding): ParserSymbolSnapshot {
         Node.hasName(property) ? property.getName() : property.getKindName(),
       )
       .sort(compareText);
-  const facets: Partial<Record<ContractFacet, string | null>> = {
-    modifiers: fingerprint([
-      statement.getDeclarationKind(),
-      statement.hasDeclareKeyword(),
-    ]),
-    members: memberShape === null ? null : fingerprint(memberShape),
-  };
+  const facets: Partial<Record<ContractFacet, string | null>> = {};
+  facets.modifiers = fingerprint([
+    statement.getDeclarationKind(),
+    statement.hasDeclareKeyword(),
+  ]);
+  facets.members = memberShape === null ? null : fingerprint(memberShape);
   return {
     language: "typescript",
     kind: "variable",
@@ -1233,10 +1323,9 @@ function variableExpressionSnapshot(
   binding: ExportedBinding,
 ): ParserSymbolSnapshot {
   const expression = binding.declaration;
-  const facets: Partial<Record<ContractFacet, string | null>> = {
-    modifiers: fingerprint(["const", false]),
-    members: null,
-  };
+  const facets: Partial<Record<ContractFacet, string | null>> = {};
+  facets.modifiers = fingerprint(["const", false]);
+  facets.members = null;
   return {
     language: "typescript",
     kind: "variable",

@@ -155,31 +155,45 @@ describe("assessDocumentationFreshness", () => {
     expect(report.targetChanged).toBe(true);
   });
 
-  it("keeps an unmapped changed symbol clean and reports it", () => {
-    const changed = change({ qualifiedName: "unmentioned", category: "implementation-changed" });
+  it.each([
+    ["implementation-changed", ["src/user.ts"]],
+    ["documentation-changed", ["src/user.ts", "README.md"]],
+  ] as const)("keeps a mentioned %s symbol clean", (category, changedFiles) => {
     const report = assessDocumentationFreshness({
-      plan: mappedPlan([changed], "# Demo\n\n## API\n\nNo symbols here.\n"),
-      changedFiles: ["src/user.ts"],
+      plan: mappedPlan(
+        [change({ category })],
+        "# Demo\n\n## API\n\n`createUser` creates a user.\n",
+      ),
+      changedFiles,
       target: "README.md",
       targetExists: true,
     });
 
-    expect(report.status).toBe("clean");
-    expect(report.unmappedSymbols).toEqual(["unmentioned"]);
+    expect(report).toMatchObject({
+      status: "clean",
+      referencedSymbols: [],
+      sections: [],
+      unmappedSymbols: [],
+      sourceFiles: [],
+    });
   });
 
-  it("treats an implementation change as stale when directly mentioned", () => {
+  it("reports an unmapped contract change but not an unmapped implementation-only change", () => {
     const report = assessDocumentationFreshness({
       plan: mappedPlan(
-        [change({ category: "implementation-changed" })],
-        "# Demo\n\n## API\n\n`createUser` creates a user.\n",
+        [
+          change({ id: "contract", qualifiedName: "renamed" }),
+          change({ id: "body", qualifiedName: "rewritten", category: "implementation-changed" }),
+        ],
+        "# Demo\n\n## API\n\nNo symbols here.\n",
       ),
       changedFiles: ["src/user.ts"],
       target: "README.md",
       targetExists: true,
     });
 
-    expect(report.status).toBe("stale");
+    expect(report.status).toBe("clean");
+    expect(report.unmappedSymbols).toEqual(["renamed"]);
   });
 
   it("does not count recommendation-only mappings for a README target", () => {

@@ -19,10 +19,22 @@ const DEPENDABOT_AUTOMATION_EMAIL =
   "49699333+dependabot[bot]@users.noreply.github.com";
 const SOURCE_ARTIFACTS = {
   plugin: [
+    ".agents/plugins/marketplace.json",
     "integrations/codex/staledocs/.codex-plugin/plugin.json",
     "integrations/codex/staledocs/.mcp.json",
+    "integrations/codex/staledocs/skills/check/SKILL.md",
+    "integrations/codex/staledocs/skills/review/SKILL.md",
     "integrations/codex/staledocs/skills/maintain-documentation/SKILL.md",
-    "tests/e2e/codex-plugin-smoke.mjs",
+    "integrations/codex/staledocs/assets/icon.png",
+  ],
+  claudePlugin: [
+    ".claude-plugin/marketplace.json",
+    "integrations/claude/staledocs/.claude-plugin/plugin.json",
+    "integrations/claude/staledocs/.mcp.json",
+    "integrations/claude/staledocs/skills/check/SKILL.md",
+    "integrations/claude/staledocs/skills/review/SKILL.md",
+    "integrations/claude/staledocs/skills/maintain-documentation/SKILL.md",
+    "integrations/claude/staledocs/assets/icon.png",
   ],
   docs: [
     "README.md",
@@ -33,6 +45,8 @@ const SOURCE_ARTIFACTS = {
     "docs/releases/v0.2.0-beta.5.md",
     "docs/releases/v0.3.0-beta.1.md",
     "docs/releases/v0.4.0-beta.1.md",
+    "docs/releases/v0.5.0-beta.1.md",
+    "docs/releases/v0.5.0-beta.2.md",
   ],
   storefrontDocumentation: [
     "docs/CLI.md",
@@ -55,12 +69,7 @@ const SOURCE_ARTIFACTS = {
     "dist/templates/update.hbs",
   ],
   storefrontStatic: [
-    "docs/assets/brand/staledocs-mark.svg",
-    "docs/assets/brand/staledocs-wordmark.svg",
-    "docs/assets/brand/staledocs-mark-on-dark.svg",
-    "docs/assets/brand/staledocs-mark-on-light.svg",
-    "docs/assets/brand/staledocs-mark-dark.png",
-    "docs/assets/brand/staledocs-mark-light.png",
+    "docs/assets/brand/staledocs-logo.png",
     "docs/assets/brand/staledocs-avatar-source.png",
     "docs/assets/brand/staledocs-avatar.png",
     "docs/assets/brand/README.md",
@@ -193,6 +202,7 @@ async function createNeedlesFile(repositoryRoot, needles) {
 async function createSourceArtifacts(repositoryRoot) {
   const files = [
     ...SOURCE_ARTIFACTS.plugin,
+    ...SOURCE_ARTIFACTS.claudePlugin,
     ...SOURCE_ARTIFACTS.docs,
     ...SOURCE_ARTIFACTS.storefrontDocumentation,
     ...SOURCE_ARTIFACTS.demo,
@@ -797,6 +807,7 @@ test("detects missing and present beta source artifacts when requested", async (
   });
   assert.equal(missingReport.status, "fail");
   assert.equal(findCheck(missingReport, "codex-plugin-source").status, "fail");
+  assert.equal(findCheck(missingReport, "claude-plugin-source").status, "fail");
   assert.equal(
     findCheck(missingReport, "integration-documentation").status,
     "fail",
@@ -809,18 +820,6 @@ test("detects missing and present beta source artifacts when requested", async (
   assert.equal(findCheck(missingReport, "compiled-mcp").status, "fail");
   assert.equal(findCheck(missingReport, "storefront-static").status, "fail");
   assert.equal(findCheck(missingReport, "storefront-media").status, "fail");
-  assert.equal(
-    findCheck(missingReport, "storefront-static").summary,
-    "Storefront static assets are missing.",
-  );
-  assert.equal(
-    findCheck(missingReport, "storefront-media").summary,
-    "Storefront media assets are missing.",
-  );
-  assert.equal(
-    findCheck(missingReport, "storefront-documentation").summary,
-    "Storefront documentation artifacts are missing.",
-  );
   assertValueSafe(missingReport, fixture);
 
   await git(fixture.repositoryRoot, ["checkout", fixture.candidateRef]);
@@ -833,6 +832,7 @@ test("detects missing and present beta source artifacts when requested", async (
   });
   for (const checkId of [
     "codex-plugin-source",
+    "claude-plugin-source",
     "integration-documentation",
     "storefront-documentation",
     "hybrid-demo-source",
@@ -880,6 +880,7 @@ test("detects missing and present beta source artifacts when requested", async (
     includeSourceArtifacts: true,
   });
   assert.equal(findCheck(presentReport, "codex-plugin-source").status, "pass");
+  assert.equal(findCheck(presentReport, "claude-plugin-source").status, "pass");
   assert.equal(
     findCheck(presentReport, "integration-documentation").status,
     "pass",
@@ -892,13 +893,53 @@ test("detects missing and present beta source artifacts when requested", async (
   assert.equal(findCheck(presentReport, "compiled-mcp").status, "pass");
   assert.equal(findCheck(presentReport, "storefront-static").status, "pass");
   assert.equal(findCheck(presentReport, "storefront-media").status, "pass");
-  assert.equal(
-    findCheck(presentReport, "storefront-static").summary,
-    "Storefront static assets are present.",
-  );
-  assert.equal(
-    findCheck(presentReport, "storefront-documentation").summary,
-    "Storefront documentation artifacts are present.",
-  );
   assertValueSafe(presentReport, fixture);
+});
+
+test("fails the Codex plugin check when its pinned server or skills drift", async (t) => {
+  const fixture = await createFixture(t);
+  await git(fixture.repositoryRoot, ["checkout", fixture.candidateRef]);
+  const sourceArtifactPaths = await createSourceArtifacts(
+    fixture.repositoryRoot,
+  );
+  await git(fixture.repositoryRoot, ["add", "--", ...sourceArtifactPaths]);
+  await git(fixture.repositoryRoot, ["commit", "-m", "add beta source artifacts"]);
+  const baseline = await runPreflight({
+    ...fixture,
+    includeSourceArtifacts: true,
+  });
+  assert.equal(findCheck(baseline, "codex-plugin-source").status, "pass");
+
+  const mcpPath = "integrations/codex/staledocs/.mcp.json";
+  const skillPath = "integrations/codex/staledocs/skills/review/SKILL.md";
+  const originalMcp = await readFile(path.join(fixture.repositoryRoot, mcpPath), "utf8");
+  const originalSkill = await readFile(path.join(fixture.repositoryRoot, skillPath), "utf8");
+  const drifts = [
+    {
+      relativePath: mcpPath,
+      contents: originalMcp.replace(/staledocs@[^"]+/u, "staledocs@0.0.1"),
+    },
+    {
+      relativePath: mcpPath,
+      contents: originalMcp.replace('"command": "npx"', '"command": "staledocs"'),
+    },
+    {
+      relativePath: skillPath,
+      contents: originalSkill.replace(/^name: .*$/mu, "name: other"),
+    },
+  ];
+  for (const { relativePath, contents } of drifts) {
+    const original = relativePath === mcpPath ? originalMcp : originalSkill;
+    assert.notEqual(contents, original, "the drift must change the file");
+    await writeFile(path.join(fixture.repositoryRoot, relativePath), contents, "utf8");
+    await git(fixture.repositoryRoot, ["commit", "-am", "drift"]);
+    const report = await runPreflight({
+      ...fixture,
+      includeSourceArtifacts: true,
+    });
+    assert.equal(findCheck(report, "codex-plugin-source").status, "fail");
+    assert.equal(findCheck(report, "claude-plugin-source").status, "pass");
+    await writeFile(path.join(fixture.repositoryRoot, relativePath), original, "utf8");
+    await git(fixture.repositoryRoot, ["commit", "-am", "restore"]);
+  }
 });

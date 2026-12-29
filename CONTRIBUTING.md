@@ -2,6 +2,9 @@
 
 First off, thanks for taking the time to contribute! 🎉
 
+Agents and humans: the repository rules, commands, and definition of done live in
+[AGENTS.md](./AGENTS.md).
+
 ## Development Setup
 
 Use Node.js `>=22.12.0`.
@@ -21,7 +24,6 @@ npm run test              # Run all tests
 npm run test:watch        # Run in watch mode
 npm run test:coverage     # Run with coverage report
 npm run test:provider-contracts
-npm run test:codex-plugin
 npm run test:hybrid-beta
 ```
 
@@ -36,6 +38,17 @@ For public-beta preparation changes, also run:
 ```bash
 npm run test:public-beta
 ```
+
+For Claude Code plugin changes, use Claude Code >=2.1.281:
+
+```bash
+claude plugin validate --strict ./integrations/claude/staledocs
+claude plugin validate --strict .
+```
+
+Then load it from a separate consumer Git worktree with `--plugin-dir`,
+confirm `/mcp` connects, and exercise the changed skill. See the
+[Claude guide](./docs/integrations/claude.md) for scope and billing boundaries.
 
 Never include API keys, raw provider context, private paths, or personal
 contact details in issues, fixtures, logs, or pull requests.
@@ -66,14 +79,14 @@ contact details in issues, fixtures, logs, or pull requests.
 
 ## Adding a New Language Parser
 
-1. Create `src/parsers/yourlang.ts` implementing the `LanguageParser` interface
+1. Create `src/parsers/<language>.ts` implementing the `LanguageParser` interface
 2. Register it in `src/parsers/registry.ts`
 3. Create test fixtures in `tests/fixtures/`
 4. Write comprehensive tests in `tests/unit/parsers/`
 
 ## Adding a New LLM Provider
 
-1. Create `src/providers/yourprovider.ts` implementing `LLMProvider`
+1. Create `src/providers/<provider>.ts` implementing `LLMProvider`
 2. Register it in `src/providers/registry.ts`
 3. Update configuration defaults only if the provider needs new settings
 4. Write unit tests

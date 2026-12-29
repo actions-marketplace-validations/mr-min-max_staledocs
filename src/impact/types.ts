@@ -20,7 +20,8 @@ export type ContractFacet =
   | "return"
   | "inheritance"
   | "members"
-  | "modifiers";
+  | "modifiers"
+  | "constructor";
 export type ChangeCategory =
   | "added"
   | "exposed"
@@ -71,6 +72,28 @@ export interface SymbolChange {
   /** Reachability through the package boundary, when one was resolved. */
   visibility?: SymbolVisibility;
   digest: string;
+}
+
+/** Categories that change a symbol's contract or its public visibility. */
+export const CONTRACT_CHANGE_CATEGORIES: ReadonlySet<ChangeCategory> = new Set([
+  "added",
+  "exposed",
+  "removed",
+  "hidden",
+  "moved",
+  "contract-changed",
+]);
+
+/** Returns whether a public symbol change can make documentation stale. */
+export function isContractChange(
+  change: SymbolChange,
+): change is SymbolChange & { qualifiedName: string } {
+  return (
+    change.scope === "symbol" &&
+    change.visibility !== "internal" &&
+    change.qualifiedName !== undefined &&
+    CONTRACT_CHANGE_CATEGORIES.has(change.category)
+  );
 }
 
 export interface DocumentationReference {
@@ -244,7 +267,10 @@ export interface ParserSymbolSnapshot {
   qualifiedName: string;
   /** Value-bearing one-line signature rendered from the AST. Never raw source text. */
   signature: string;
-  /** Callables only. Required = parameters without default/optional/rest. */
+  /**
+   * Callables, and Python classes that declare `__init__` (constructor arity).
+   * Required = parameters without default/optional/rest.
+   */
   arity?: { required: number; total: number };
   contractFacets: Partial<Record<ContractFacet, string | null>>;
   contractFingerprint: string;

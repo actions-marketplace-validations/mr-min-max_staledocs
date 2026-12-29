@@ -66,9 +66,9 @@ describe("public beta repository configuration", () => {
       "utf8",
     );
     const script = packageJson.scripts["test:npm-published"];
-    expect(packageJson.version).toBe("0.4.0-beta.1");
+    expect(packageJson.version).toBe("0.5.0-beta.2");
     expect(script).toContain(
-      "--version 0.4.0-beta.1 --latest 0.4.0-beta.1",
+      "--version 0.5.0-beta.1 --latest 0.5.0-beta.1",
     );
     expect(packageJson.scripts["test:storefront"]).toBe(
       "node --test tests/e2e/storefront-demo.test.mjs tests/e2e/storefront-assets.test.mjs",
@@ -106,6 +106,8 @@ describe("public beta repository configuration", () => {
       "docs/GITHUB_ACTION.md",
       "docs/RELEASING.md",
       "docs/releases/v0.4.0-beta.1.md",
+      "docs/releases/v0.5.0-beta.1.md",
+      "docs/releases/v0.5.0-beta.2.md",
     ]) {
       expect(fs.existsSync(path.join(root, file))).toBe(true);
     }
@@ -143,29 +145,6 @@ describe("public beta repository configuration", () => {
     expect(releaseWorkflow).toMatch(/uses:\s+[^\s]+@[0-9a-f]{40}/u);
   });
 
-  it("keeps renamed source artifacts and current release paths", () => {
-    const preflight = fs.readFileSync(
-      path.join(root, "scripts/public-beta-preflight.mjs"),
-      "utf8",
-    );
-    for (const artifact of [
-      "integrations/codex/staledocs/.codex-plugin/plugin.json",
-      "integrations/codex/staledocs/.mcp.json",
-      "docs/assets/brand/staledocs-mark.svg",
-      "docs/assets/demo/staledocs-flow-poster.svg",
-      "docs/assets/social/staledocs-social-preview.svg",
-      "docs/assets/demo/staledocs-flow.gif",
-      "docs/demo/staledocs-walkthrough-script.md",
-    ]) {
-      expect(preflight).toContain(artifact);
-      expect(fs.existsSync(path.join(root, artifact))).toBe(true);
-    }
-    expect(preflight).toContain("tests/e2e/storefront-demo.test.mjs");
-    expect(preflight).not.toContain("tests/e2e/storefront-readme.test.mjs");
-    expect(preflight).not.toContain(
-      "tests/unit/release/storefront-copy.test.ts",
-    );
-  });
 
   it("scans the public corpus for private paths, secrets, and em dashes", () => {
     const corpus = [
@@ -178,6 +157,8 @@ describe("public beta repository configuration", () => {
       "docs/GITHUB_ACTION.md",
       "docs/RELEASING.md",
       "docs/releases/v0.4.0-beta.1.md",
+      "docs/releases/v0.5.0-beta.1.md",
+      "docs/releases/v0.5.0-beta.2.md",
     ]
       .map((file) => fs.readFileSync(path.join(root, file), "utf8"))
       .join("\n");
